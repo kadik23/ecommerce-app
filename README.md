@@ -33,6 +33,22 @@ GitHub Actions runs [CI](.github/workflows/ci.yml) on pull requests targeting `m
 
 For a Render service linked to this GitHub repository, verify that all three jobs pass on a pull request. Before merging, confirm that Render tracks `main` and set **Settings → Auto-Deploy → After CI Checks Pass**. Render then builds and deploys the merged commit after its checks pass. [Render's CI integration](https://render.com/docs/deploys#integrating-with-ci) also blocks automatic deployment when no checks run.
 
+### Quality and security checks
+
+After each job's main checks pass, it runs the following additional checks.
+
+| Job | Additional checks |
+| --- | --- |
+| Laravel and PostgreSQL | `vendor/bin/pint --test` and `composer audit --locked` |
+| Vue type check and build | `npm run lint:ci` in `frontend/` and `npm audit --audit-level=high` in both npm projects |
+| Docker build | Trivy scans the local image for high and critical vulnerabilities |
+
+These extra checks initially emit warnings. Review the individual step logs, including any scanner errors. A passing job can still have findings. The original tests and builds remain mandatory.
+
+To make the additional checks mandatory, set the GitHub Actions repository variable `ENFORCE_PHASE_2` to `true` under **Settings → Secrets and variables → Actions → Variables**. Run a new workflow to verify the setting.
+
+To protect `main`, create an active branch ruleset under **Settings → Rules → Rulesets**. Target `main`, require a pull request, block force pushes and require all three job names above as status checks after they have run. Render's auto-deploy setting controls deployments separately.
+
 # UI images soon ..
 
 <p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
