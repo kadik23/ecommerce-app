@@ -1,6 +1,12 @@
 name: CI
 
 on:
+  workflow_dispatch:
+    inputs:
+      production:
+        description: Promote to production after staging succeeds
+        type: boolean
+        default: false
   pull_request:
     branches: [main]
   push:
@@ -51,6 +57,7 @@ jobs:
       - run: php artisan key:generate
       - run: php artisan migrate --force
       - run: php artisan test
+      - run: python3 -B -m unittest discover -s .github/scripts
 
       - name: Laravel Pint
         id: pint
@@ -109,12 +116,14 @@ jobs:
 
   docker:
     name: Docker build
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       # The Dockerfile also builds the root Laravel Vite assets.
-      - run: docker build --tag ecommerce-app:ci .
+      - run: docker build --build-arg REVISION="$GITHUB_SHA" --tag ecommerce-app:ci .
 
       - name: Trivy image scan
         id: trivy
@@ -131,3 +140,98 @@ jobs:
         run: |
           echo "::warning::One or more quality or security checks failed. Review the job log."
           if [[ "${{ vars.ENFORCE_PHASE_2 == 'true' }}" == true ]]; then exit 1; fi
+
+      # Only trusted main runs can send the scanned image to the publisher.
+      - name: Export release image
+        id: export
+        if: >-
+          github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+          contains(fromJSON('["registry","staging","production"]'), vars.RELEASE_TARGET)
+        run: docker save ecommerce-app:ci | gzip -1 > "$RUNNER_TEMP/image.tar.gz"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        id: upload
+        if: steps.export.outcome == 'success'
+        with:
+          name: image-${{ github.run_id }}
+          path: ${{ runner.temp }}/image.tar.gz
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+
+  publish:
+    name: Publish image to GHCR
+    needs: [backend, frontend, docker]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.docker.outputs.artifact != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.docker.outputs.artifact }}
+          merge-multiple: true
+      - id: push
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker load -i image.tar.gz
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tag="$repo:sha-$GITHUB_SHA"
+          docker tag ecommerce-app:ci "$tag"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$tag" | tee push.log
+          digest=$(awk '/digest: sha256:/ {print $3}' push.log)
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "image=$repo@$digest" >> "$GITHUB_OUTPUT"
+          echo "Published $tag as $repo@$digest" >> "$GITHUB_STEP_SUMMARY"
+
+  staging:
+    name: Deploy staging
+    needs: publish
+    if: vars.RELEASE_TARGET == 'staging' || vars.RELEASE_TARGET == 'production'
+    environment: staging
+    concurrency: render-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Deploy and verify
+        env:
+          IMAGE: ${{ needs.publish.outputs.image }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ vars.STAGING_SERVICE_ID }}
+          OTHER_SERVICE_ID: ${{ vars.PRODUCTION_SERVICE_ID }}
+          RENDER_URL: ${{ vars.RENDER_URL }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/deploy.py
+
+  production:
+    name: Deploy production
+    needs: [publish, staging]
+    if: vars.RELEASE_TARGET == 'production' && github.event_name == 'workflow_dispatch' && inputs.production
+    environment: production
+    concurrency: render-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Deploy and verify
+        env:
+          IMAGE: ${{ needs.publish.outputs.image }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ vars.PRODUCTION_SERVICE_ID }}
+          OTHER_SERVICE_ID: ${{ vars.STAGING_SERVICE_ID }}
+          RENDER_URL: ${{ vars.RENDER_URL }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/deploy.py

@@ -17,6 +17,7 @@ return [
     */
 
     'name' => env('APP_NAME', 'Laravel'),
+    'revision' => env('APP_REVISION', 'local'),
 
     /*
     |--------------------------------------------------------------------------

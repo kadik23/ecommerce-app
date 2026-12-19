@@ -41,6 +41,7 @@ file_put_contents($envFile, implode("\n", $lines) . "\n");
 
 if [ -z "$APP_KEY" ]; then
     echo "# Generating APP key..."
+    echo "APP_KEY=" >> .env
     php artisan key:generate --force
 fi
 

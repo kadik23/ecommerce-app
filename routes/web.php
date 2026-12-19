@@ -43,17 +43,18 @@ Route::group(['middleware' => ['auth', 'role:admin'],'prefix'=>'dashboard'], fun
 // Health check endpoint for external cron jobs and Render health checks
 Route::get('/healthz', function () {
     try {
-        \Illuminate\Support\Facades\DB::connection()->getPdo();
+        \Illuminate\Support\Facades\DB::selectOne('select 1');
         $dbStatus = 'connected';
     } catch (\Throwable $e) {
         $dbStatus = 'disconnected';
     }
 
     return response()->json([
-        'status' => 'ok',
+        'status' => $dbStatus === 'connected' ? 'ok' : 'unavailable',
+        'revision' => config('app.revision'),
         'database' => $dbStatus,
         'timestamp' => now()->toIso8601String(),
-    ]);
+    ], $dbStatus === 'connected' ? 200 : 503)->header('Cache-Control', 'no-store');
 })->name('healthz');
 
 // Fallback asset route for product images to guarantee no 404s

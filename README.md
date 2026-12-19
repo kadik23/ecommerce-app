@@ -29,9 +29,9 @@ GitHub Actions runs [CI](.github/workflows/ci.yml) on pull requests targeting `m
 
 - Laravel runs migrations against a temporary PostgreSQL 16 database and executes the test suite.
 - Vue installs locked dependencies in `frontend/`, checks TypeScript and builds the production bundle.
-- Docker builds the backend image, including the root Vite assets. CI does not publish the image or use production credentials.
+- Docker builds the backend image, including the root Vite assets. Publishing is disabled by default. See the [staging and production release guide](docs/releases.md) for GHCR setup, manual production approval, health checks and rollback.
 
-For a Render service linked to this GitHub repository, verify that all three jobs pass on a pull request. Before merging, confirm that Render tracks `main` and set **Settings → Auto-Deploy → After CI Checks Pass**. Render then builds and deploys the merged commit after its checks pass. [Render's CI integration](https://render.com/docs/deploys#integrating-with-ci) also blocks automatic deployment when no checks run.
+For the original Git-linked Render setup only, verify that all three jobs pass on a pull request. Before merging, confirm that Render tracks `main` and set **Settings → Auto-Deploy → After CI Checks Pass**. Render then builds and deploys the merged commit after its checks pass. [Render's CI integration](https://render.com/docs/deploys#integrating-with-ci) also blocks automatic deployment when no checks run.
 
 ### Quality and security checks
 

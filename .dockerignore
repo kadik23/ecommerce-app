@@ -19,3 +19,18 @@ storage/framework/views/*
 public/storage
 Makefile
 README.md
+
+# Keep local configuration and development artifacts out of registry images.
+**/.env*
+**/auth.json
+.aws
+.codex
+.agents
+.kilo
+.vscode
+frontend
+public/build
+public/hot
+bootstrap/cache/*.php
+storage/app/*
+init.sql
